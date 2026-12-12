@@ -1,10 +1,12 @@
 <?php
 // api_notify.php
 
-// Token rahasia agar tidak ada orang luar yang bisa spam notifikasi
-$secretToken = 'QUIZB_NOTIFY_SECRET_99';
+// Secret tidak disimpan di source; lihat app/Core/AdminNotify.php.
+require_once __DIR__ . '/../app/Core/AdminNotify.php';
+header('Content-Type: application/json');
+$secretToken = \app\Core\AdminNotify::secret();
 
-// Sangat Penting: Biarkan script tetap jalan di background meskipun Maktabah/QuizB 
+// Sangat Penting: Biarkan script tetap jalan di background meskipun Maktabah/QuizB
 // sudah memutus koneksi (karena timeout 1 atau 3 detik).
 ignore_user_abort(true);
 
@@ -12,7 +14,7 @@ ignore_user_abort(true);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $secret = $_POST['secret'] ?? '';
     $message = $_POST['message'] ?? '';
-    
+
     // Jika dikirim via JSON raw body
     if (empty($secret)) {
         $json = json_decode(file_get_contents('php://input'), true);
@@ -20,15 +22,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $message = $json['message'] ?? '';
     }
 
-    if ($secret !== $secretToken) {
+    if ($secretToken === '') {
+        http_response_code(503);
+        error_log('[api_notify] secret belum dikonfigurasi');
+        die(json_encode(["status" => "error", "message" => "Not configured"]));
+    }
+
+    if (!is_string($secret) || !hash_equals($secretToken, $secret)) {
         http_response_code(403);
         die(json_encode(["status" => "error", "message" => "Unauthorized"]));
     }
 
-    if (empty($message)) {
+    $message = is_string($message) ? trim($message) : '';
+    if ($message === '') {
         http_response_code(400);
         die(json_encode(["status" => "error", "message" => "Message is empty"]));
     }
+    if (mb_strlen($message) > 300) $message = mb_substr($message, 0, 299) . '…';
 
     // Panggil fungsi sendFirebaseNotification dari cron_notifier.php
     $credentialFile = __DIR__ . '/../firebase_credentials.json';
